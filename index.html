@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GTA-like Three.js Game</title>
+    <style>
+        body { margin: 0; }
+        canvas { display: block; }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">WASD to move, E to enter/exit car, reach the yellow cube!</div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+    <script>
+        // Scene setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x404040);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        directionalLight.position.set(0, 10, 10);
+        scene.add(directionalLight);
+
+        // Ground (city floor)
+        const groundGeometry = new THREE.PlaneGeometry(100, 100);
+        const groundMaterial = new THREE.MeshBasicMaterial({ color: 0x808080 });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        // City buildings (simple cubes)
+        const buildingGeometry = new THREE.BoxGeometry(5, 10, 5);
+        const buildingMaterial = new THREE.MeshBasicMaterial({ color: 0x555555 });
+        const buildings = [];
+        for (let i = 0; i < 20; i++) {
+            const building = new THREE.Mesh(buildingGeometry, buildingMaterial);
+            building.position.set(
+                (Math.random() - 0.5) * 80,
+                5,
+                (Math.random() - 0.5) * 80
+            );
+            scene.add(building);
+            buildings.push(building);
+        }
+
+        // Player (cube placeholder for character)
+        const playerGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const playerMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+        const player = new THREE.Mesh(playerGeometry, playerMaterial);
+        player.position.set(0, 0.5, 0);
+        scene.add(player);
+
+        // Car (larger cube placeholder)
+        const carGeometry = new THREE.BoxGeometry(2, 1, 4);
+        const carMaterial = new THREE.MeshBasicMaterial({ color: 0x0000ff });
+        const car = new THREE.Mesh(carGeometry, carMaterial);
+        car.position.set(5, 0.5, 5);
+        scene.add(car);
+
+        // NPCs (moving cubes)
+        const npcGeometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+        const npcMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+        const npcs = [];
+        for (let i = 0; i < 10; i++) {
+            const npc = new THREE.Mesh(npcGeometry, npcMaterial);
+            npc.position.set(
+                (Math.random() - 0.5) * 80,
+                0.4,
+                (Math.random() - 0.5) * 80
+            );
+            npc.velocity = new THREE.Vector3(
+                (Math.random() - 0.5) * 0.02,
+                0,
+                (Math.random() - 0.5) * 0.02
+            );
+            scene.add(npc);
+            npcs.push(npc);
+        }
+
+        // Mission target (yellow cube)
+        const targetGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const targetMaterial = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+        const target = new THREE.Mesh(targetGeometry, targetMaterial);
+        target.position.set(20, 0.5, 20);
+        scene.add(target);
+
+        // Camera setup (third-person)
+        camera.position.set(0, 5, 10);
+        camera.lookAt(player.position);
+
+        // Controls
+        const keys = {};
+        document.addEventListener('keydown', (event) => {
+            keys[event.key] = true;
+            if (event.key === 'e') toggleCar();
+        });
+        document.addEventListener('keyup', (event) => {
+            keys[event.key] = false;
+        });
+
+        let inCar = false;
+        let activeObject = player; // Current controlled object (player or car)
+
+        function toggleCar() {
+            if (inCar) {
+                // Exit car
+                player.position.copy(car.position);
+                player.position.y = 0.5;
+                activeObject = player;
+                inCar = false;
+            } else if (player.position.distanceTo(car.position) < 3) {
+                // Enter car
+                activeObject = car;
+                inCar = true;
+                player.position.set(0, -10, 0); // Hide player
+            }
+        }
+
+        // Movement and collision
+        const speed = { walk: 0.1, car: 0.2 };
+        function updateMovement() {
+            const prevPosition = activeObject.position.clone();
+            const currentSpeed = inCar ? speed.car : speed.walk;
+
+            if (keys['w']) activeObject.position.z -= currentSpeed;
+            if (keys['s']) activeObject.position.z += currentSpeed;
+            if (keys['a']) activeObject.position.x -= currentSpeed;
+            if (keys['d']) activeObject.position.x += currentSpeed;
+
+            // Keep within bounds
+            activeObject.position.x = Math.max(-50, Math.min(50, activeObject.position.x));
+            activeObject.position.z = Math.max(-50, Math.min(50, activeObject.position.z));
+
+            // Collision with buildings
+            for (let building of buildings) {
+                const distance = activeObject.position.distanceTo(building.position);
+                if (distance < (inCar ? 4 : 3)) { // Approximate collision radius
+                    activeObject.position.copy(prevPosition);
+                    break;
+                }
+            }
+
+            // Update camera
+            camera.position.set(
+                activeObject.position.x,
+                activeObject.position.y + 5,
+                activeObject.position.z + 10
+            );
+            camera.lookAt(activeObject.position);
+
+            // Check mission completion
+            if (activeObject.position.distanceTo(target.position) < 2) {
+                document.getElementById('info').innerText = 'Mission Complete! Refresh to restart.';
+            }
+        }
+
+        // NPC movement
+        function updateNPCs() {
+            for (let npc of npcs) {
+                npc.position.add(npc.velocity);
+                if (Math.abs(npc.position.x) > 50 || Math.abs(npc.position.z) > 50) {
+                    npc.velocity.multiplyScalar(-1); // Reverse direction at bounds
+                }
+                // Basic collision with buildings
+                for (let building of buildings) {
+                    if (npc.position.distanceTo(building.position) < 3) {
+                        npc.velocity.multiplyScalar(-1);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            updateMovement();
+            updateNPCs();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
